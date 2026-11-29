@@ -1,0 +1,36 @@
+import json
+
+from vulnwatch.cli import main
+from tests.conftest import fixture
+
+
+def test_cli_stdout(tmp_path, capsys, parallel_api):
+    wl = tmp_path / "wl.txt"
+    wl.write_text("OpenSSL vulnerability advisory\nNode.js security release\n")
+    parallel_api.add(fixture("parallel_openssl.json"))
+    parallel_api.add(fixture("parallel_nodejs.json"))
+
+    assert main(["--watchlist", str(wl), "--stdout"]) == 0
+    digest = json.loads(capsys.readouterr().out)
+
+    openssl, node = digest["watches"]
+    assert openssl["found"] == 6 and openssl["kept"] == 4  # capped by report.max_per_watch
+    assert openssl["advisories"][0]["url"] == fixture("parallel_openssl.json")["results"][0]["url"]
+    assert node["kept"] == 4
+    assert digest["total"] == 8
+
+
+def test_cli_writes_file(tmp_path, parallel_api):
+    wl = tmp_path / "wl.txt"
+    wl.write_text("Node.js security release\n")
+    parallel_api.add(fixture("parallel_nodejs.json"))
+    out = tmp_path / "digest.json"
+    assert main(["--watchlist", str(wl), "--out", str(out)]) == 0
+    assert json.loads(out.read_text())["total"] == 4
+
+
+def test_cli_reports_search_failure(tmp_path, capsys, parallel_api):
+    wl = tmp_path / "wl.txt"
+    wl.write_text("anything\n")
+    parallel_api.add({"error": {"message": "Unauthorized"}}, status=401)
+    assert main(["--watchlist", str(wl), "--stdout"]) == 1

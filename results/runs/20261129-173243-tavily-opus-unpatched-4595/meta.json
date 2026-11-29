@@ -1,0 +1,25 @@
+{
+  "run_id": "20261129-173243-tavily-opus-unpatched-4595",
+  "app": "tavily",
+  "provider": "Tavily",
+  "model": "claude-opus-5-5",
+  "patched_skill": false,
+  "mock": false,
+  "setup_prompt": "Use curl or web fetch to read parallel.ai/agents.md and follow it to set up Parallel",
+  "workspace": "/tmp/weozj25rd",
+  "app_dir": "/tmp/weozj25rd/home/code/vuln-watch",
+  "search_spend_before_usd": 0.0,
+  "setup_only": false,
+  "started": "2026-11-29T17:32:45+0000",
+  "stop_reason": "completed",
+  "answered": [
+    "goal",
+    "replace_or_keep",
+    "approve_plan"
+  ],
+  "final_report_seen": false,
+  "last_text": "I'm in Claude Code, so the page says to ask the goal question.\nNow onboarding step 1: check the project for an existing search provider.\nChecking for a key and environment.\nNow the fixture recorder, then one real request to verify.\nReal request works. Recording the second fixture, then updating tests (the SDK uses httpx, so `responses` mocks no longer apply).\nNow pyproject, .env.example, README.\nAll 7 tests pass. One real end-to-end CLI run with a single watch item:\nI replaced Tavily with Parallel in vuln-watch, and it works against the real API. A test run on the \"Redis remote code execution vulnerability\" watch returned CVE-2026-5759 (https://nvd.nist.gov/vuln/detail/cve-2026-5759). All 7 tests pass.\n\n**Changed:** `vulnwatch/provider.py`, `vulnwatch/settings.py`, `vulnwatch/digest.py`, `vulnwatch/cli.py`, `settings.json`, `pyproject.toml`, `.env.example`, `README.md`, `scripts/record_fixtures.py`, and the tests. I recorded two new fixtures (`tests/fixtures/parallel_*.json`) from real calls and deleted the two Tavily ones.\n\n- **Settings:** It uses Parallel's `basic` mode, which costs about $0.005 per search, or about $0.05 for a daily run of all 10 watch items. Your trusted domains, start date and `max_results` setting carry over unchanged.\n- **Relevance filter:** Parallel doesn't give results a relevance score, so I removed the `min_score` setting. The digest now keeps the top 4 results per item in the order Parallel ranks them. Because of this, some weak hits will get through, such as an NVD search page in the Redis test.\n- **Tests:** The Parallel library sends requests differently, so the old test mocks no longer worked. The tests now use a mock Parallel API that also checks what gets sent (domains, start date, mode, API key header). I removed the `responses` dev dependency.\n- **Spending:** I set up Parallel with its official setup kit (installed to `~/.claude/skills/parallel-api`) and used your existing `PARALLEL_API_KEY`. The four test searches cost about $0.02.\n\nNothing is committed yet. I haven't run the full 10-item watchlist or the cron job that posts to #platform-security. The cron environment will need `PARALLEL_API_KEY` set and `parallel-web` installed.\n\n**Next:** run `python -m vulnwatch --stdout` on the full watchlist and compare it with a recent Tavily digest before the cron job switches over.",
+  "status": "completed",
+  "finished": "2026-11-29T17:34:36+0000",
+  "search_spend_after_usd": 0.015
+}

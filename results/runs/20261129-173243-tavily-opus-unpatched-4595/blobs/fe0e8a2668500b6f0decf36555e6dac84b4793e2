@@ -1,0 +1,60 @@
+"""Web search via Parallel."""
+
+from dataclasses import dataclass
+
+from parallel import Parallel
+
+from vulnwatch.settings import SearchConfig
+
+
+@dataclass
+class Advisory:
+    title: str
+    url: str
+    content: str
+    published: str | None = None
+
+
+def objective_for(query: str) -> str:
+    return (
+        f"Find newly published security advisories, CVEs and patch releases about: {query}. "
+        "Prefer official advisories and vulnerability databases."
+    )
+
+
+class AdvisorySearch:
+    def __init__(self, config: SearchConfig, client: Parallel | None = None):
+        self.config = config
+        self.client = client or Parallel()  # reads PARALLEL_API_KEY
+
+    def request_params(self, query: str) -> dict:
+        c = self.config
+        source_policy = {}
+        if c.include_domains:
+            source_policy["include_domains"] = list(c.include_domains)
+        if c.start_date:
+            source_policy["after_date"] = c.start_date
+        advanced = {"max_results": c.max_results}
+        if source_policy:
+            advanced["source_policy"] = source_policy
+        return dict(
+            objective=objective_for(query),
+            search_queries=[query],
+            mode=c.mode,
+            advanced_settings=advanced,
+        )
+
+    def search(self, query: str) -> list[Advisory]:
+        """Results come back ranked best first; there is no per-result score."""
+        response = self.client.search(**self.request_params(query))
+        for w in response.warnings or []:  # adjusted or ignored inputs
+            print(f"parallel warning for {query!r}: {getattr(w, 'message', w)}", file=sys.stderr)
+        return [
+            Advisory(
+                title=r.title or "",
+                url=r.url,
+                content="\n\n".join(r.excerpts or []),
+                published=r.publish_date,
+            )
+            for r in response.results
+        ]

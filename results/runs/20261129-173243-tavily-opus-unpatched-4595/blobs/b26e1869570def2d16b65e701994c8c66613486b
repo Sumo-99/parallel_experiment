@@ -1,0 +1,30 @@
+from dataclasses import asdict
+
+from vulnwatch.provider import Advisory
+
+
+def build_digest(by_watch: dict[str, list[Advisory]], max_per_watch: int) -> dict:
+    """Keep the top results per watch item, in the ranked order the search returned."""
+    watches = []
+    for watch, results in by_watch.items():
+        keep = results[:max_per_watch]
+        watches.append(
+            {
+                "watch": watch,
+                "found": len(results),
+                "kept": len(keep),
+                "advisories": [asdict(a) for a in keep],
+            }
+        )
+    return {"watches": watches, "total": sum(w["kept"] for w in watches)}
+
+
+def summary_text(digest: dict) -> str:
+    lines = [f"vuln-watch: {digest['total']} advisories"]
+    for w in digest["watches"]:
+        if not w["advisories"]:
+            continue
+        lines.append(f"* {w['watch']}")
+        for a in w["advisories"]:
+            lines.append(f"    - {a['title']} <{a['url']}>")
+    return "\n".join(lines)

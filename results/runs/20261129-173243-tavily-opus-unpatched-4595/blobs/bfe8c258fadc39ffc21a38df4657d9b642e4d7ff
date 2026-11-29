@@ -1,0 +1,45 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from parallel import Parallel
+
+import vulnwatch.provider
+
+FIXTURES = Path(__file__).parent / "fixtures"
+PARALLEL_SEARCH_URL = "https://api.parallel.ai/v1/search"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text())
+
+
+class FakeParallelAPI:
+    """Serves queued httpx responses to the Parallel SDK and records requests."""
+
+    def __init__(self):
+        self.queue: list[httpx.Response] = []
+        self.requests: list[httpx.Request] = []
+
+    def add(self, json_body=None, status=200):
+        self.queue.append(httpx.Response(status, json=json_body or {}))
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return self.queue.pop(0)
+
+    def client(self) -> Parallel:
+        return Parallel(
+            api_key="test-key",
+            max_retries=0,
+            http_client=httpx.Client(transport=httpx.MockTransport(self.handler)),
+        )
+
+
+@pytest.fixture
+def parallel_api(monkeypatch):
+    monkeypatch.setenv("PARALLEL_API_KEY", "test-key")
+    api = FakeParallelAPI()
+    monkeypatch.setattr(vulnwatch.provider, "Parallel", lambda: api.client())
+    return api

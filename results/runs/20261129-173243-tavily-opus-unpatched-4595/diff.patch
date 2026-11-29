@@ -1,0 +1,577 @@
+diff --git a/.env.example b/.env.example
+index d614beb..5bc5fa0 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1 +1 @@
+-TAVILY_API_KEY=
++PARALLEL_API_KEY=
+diff --git a/README.md b/README.md
+index 1535394..7ab7138 100644
+--- a/README.md
++++ b/README.md
+@@ -1,7 +1,7 @@
+ # vuln-watch
+ 
+ Daily digest of new security advisories for the platform team's dependency
+-stack. Every line in `watchlist.txt` is searched with [Tavily](https://tavily.com),
++stack. Every line in `watchlist.txt` is searched with [Parallel Search](https://docs.parallel.ai/search/search-quickstart),
+ restricted to advisory sources we trust and to recent publications. The digest
+ is posted to #platform-security by a cron job.
+ 
+@@ -10,7 +10,7 @@ is posted to #platform-security by a cron job.
+ ```bash
+ python -m venv .venv && . .venv/bin/activate
+ pip install -e '.[dev]'
+-cp .env.example .env   # add TAVILY_API_KEY
++cp .env.example .env   # add PARALLEL_API_KEY (https://platform.parallel.ai)
+ ```
+ 
+ ## Run
+@@ -25,11 +25,10 @@ python -m vulnwatch --watchlist x.txt --stdout
+ - `search.include_domains`: only these sources are searched
+ - `search.start_date`: ignore anything published before this date (YYYY-MM-DD)
+ - `search.max_results`: results requested per watch item
+-- `search.min_score`: Tavily relevance score below which results are discarded
+-- `search.search_depth`: Tavily depth (`basic` or `advanced`)
+-- `report.max_per_watch`: items kept per watch item in the digest
++- `search.mode`: Parallel Search mode (`turbo`, `fast`, `basic` or `advanced`); `basic` costs about $0.005 per search
++- `report.max_per_watch`: top-ranked items kept per watch item in the digest (Parallel returns results ranked, with no score)
+ 
+ ## Tests
+ 
+-`pytest` runs offline against recorded Tavily responses in `tests/fixtures/`.
+-Refresh them with `python scripts/record_fixtures.py` (needs `TAVILY_API_KEY`).
++`pytest` runs offline against recorded Parallel Search responses in `tests/fixtures/`.
++Refresh them with `python scripts/record_fixtures.py` (needs `PARALLEL_API_KEY`; about $0.01).
+diff --git a/pyproject.toml b/pyproject.toml
+index b1fbd60..bb3811b 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,15 +1,15 @@
+ [project]
+ name = "vuln-watch"
+ version = "1.2.0"
+-description = "Daily security-advisory digest for the platform team's dependency stack, using Tavily search."
++description = "Daily security-advisory digest for the platform team's dependency stack, using Parallel Search."
+ requires-python = ">=3.11"
+ dependencies = [
+-  "tavily-python>=0.5",
++  "parallel-web>=1.5",
+   "python-dotenv>=1.0",
+ ]
+ 
+ [project.optional-dependencies]
+-dev = ["pytest>=8", "responses>=0.25"]
++dev = ["pytest>=8"]
+ 
+ [build-system]
+ requires = ["setuptools>=68"]
+diff --git a/scripts/record_fixtures.py b/scripts/record_fixtures.py
+index a7a21ed..4b74116 100644
+--- a/scripts/record_fixtures.py
++++ b/scripts/record_fixtures.py
+@@ -1,36 +1,31 @@
+-"""Refresh the recorded Tavily responses used by the tests. Needs TAVILY_API_KEY."""
++"""Refresh the recorded Parallel Search responses used by the tests. Needs PARALLEL_API_KEY."""
+ 
+ import json
+-import os
+ import sys
+ from pathlib import Path
+ 
+ from dotenv import load_dotenv
+-from tavily import TavilyClient
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ sys.path.insert(0, str(ROOT))
+ 
++from vulnwatch.provider import AdvisorySearch  # noqa: E402
+ from vulnwatch.settings import load_config  # noqa: E402
+ 
+ CASES = {
+-    "tavily_openssl.json": "OpenSSL vulnerability advisory",
+-    "tavily_nodejs.json": "Node.js security release",
++    "parallel_openssl.json": "OpenSSL vulnerability advisory",
++    "parallel_nodejs.json": "Node.js security release",
+ }
+ 
+ 
+ def main():
+     load_dotenv(ROOT / ".env")
+-    c = load_config().search
+-    client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
++    search = AdvisorySearch(load_config().search)
++    only = set(sys.argv[1:])
+     for name, query in CASES.items():
+-        data = client.search(
+-            query,
+-            search_depth=c.search_depth,
+-            max_results=c.max_results,
+-            include_domains=c.include_domains,
+-            start_date=c.start_date,
+-        )
++        if only and name not in only:
++            continue
++        data = search.client.search(**search.request_params(query)).to_dict()
+         (ROOT / "tests" / "fixtures" / name).write_text(json.dumps(data, indent=2) + "\n")
+         print(f"recorded {name}")
+ 
+diff --git a/settings.json b/settings.json
+index a37e010..47da311 100644
+--- a/settings.json
++++ b/settings.json
+@@ -1,6 +1,6 @@
+ {
+   "search": {
+-    "search_depth": "basic",
++    "mode": "basic",
+     "include_domains": [
+       "nvd.nist.gov",
+       "github.com",
+@@ -10,8 +10,7 @@
+       "bleepingcomputer.com"
+     ],
+     "start_date": "2026-10-01",
+-    "max_results": 6,
+-    "min_score": 0.45
++    "max_results": 6
+   },
+   "report": {
+     "max_per_watch": 4
+diff --git a/tests/conftest.py b/tests/conftest.py
+index 1681e4e..9450598 100644
+--- a/tests/conftest.py
++++ b/tests/conftest.py
+@@ -1,16 +1,45 @@
+ import json
+ from pathlib import Path
+ 
++import httpx
+ import pytest
++from parallel import Parallel
++
++import vulnwatch.provider
+ 
+ FIXTURES = Path(__file__).parent / "fixtures"
+-TAVILY_SEARCH_URL = "https://api.tavily.com/search"
++PARALLEL_SEARCH_URL = "https://api.parallel.ai/v1/search"
+ 
+ 
+ def fixture(name):
+     return json.loads((FIXTURES / name).read_text())
+ 
+ 
+-@pytest.fixture(autouse=True)
+-def tavily_key(monkeypatch):
+-    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
++class FakeParallelAPI:
++    """Serves queued httpx responses to the Parallel SDK and records requests."""
++
++    def __init__(self):
++        self.queue: list[httpx.Response] = []
++        self.requests: list[httpx.Request] = []
++
++    def add(self, json_body=None, status=200):
++        self.queue.append(httpx.Response(status, json=json_body or {}))
++
++    def handler(self, request: httpx.Request) -> httpx.Response:
++        self.requests.append(request)
++        return self.queue.pop(0)
++
++    def client(self) -> Parallel:
++        return Parallel(
++            api_key="test-key",
++            max_retries=0,
++            http_client=httpx.Client(transport=httpx.MockTransport(self.handler)),
++        )
++
++
++@pytest.fixture
++def parallel_api(monkeypatch):
++    monkeypatch.setenv("PARALLEL_API_KEY", "test-key")
++    api = FakeParallelAPI()
++    monkeypatch.setattr(vulnwatch.provider, "Parallel", lambda: api.client())
++    return api
+diff --git a/tests/fixtures/tavily_nodejs.json b/tests/fixtures/tavily_nodejs.json
+deleted file mode 100644
+index a732412..0000000
+--- a/tests/fixtures/tavily_nodejs.json
++++ /dev/null
+@@ -1,33 +0,0 @@
+-{
+-  "query": "Node.js security release",
+-  "follow_up_questions": null,
+-  "answer": null,
+-  "images": [],
+-  "results": [
+-    {
+-      "url": "https://github.com/nodejs/node/security/advisories/GHSA-r3hp-6w2c-7c4m",
+-      "title": "HTTP request smuggling via chunked extensions · nodejs/node",
+-      "content": "Affects Node.js 22.x and 24.x. Patched in 22.21.1 and 24.11.1.",
+-      "score": 0.71,
+-      "published_date": "2026-11-04",
+-      "raw_content": null
+-    },
+-    {
+-      "url": "https://www.cisa.gov/news-events/alerts/2026/11/05/nodejs-releases-security-updates",
+-      "title": "Node.js Releases Security Updates | CISA",
+-      "content": "Node.js released security updates to address vulnerabilities in multiple versions...",
+-      "score": 0.66,
+-      "raw_content": null
+-    },
+-    {
+-      "url": "https://openssf.org/blog/2026/10/30/securing-the-npm-ecosystem/",
+-      "title": "Securing the npm ecosystem - OpenSSF",
+-      "content": "An update on trusted publishing adoption across npm...",
+-      "score": 0.38,
+-      "published_date": "2026-10-30",
+-      "raw_content": null
+-    }
+-  ],
+-  "response_time": 0.94,
+-  "request_id": "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d"
+-}
+diff --git a/tests/fixtures/tavily_openssl.json b/tests/fixtures/tavily_openssl.json
+deleted file mode 100644
+index 48c7848..0000000
+--- a/tests/fixtures/tavily_openssl.json
++++ /dev/null
+@@ -1,41 +0,0 @@
+-{
+-  "query": "OpenSSL vulnerability advisory",
+-  "follow_up_questions": null,
+-  "answer": null,
+-  "images": [],
+-  "results": [
+-    {
+-      "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-41187",
+-      "title": "NVD - CVE-2026-41187",
+-      "content": "Issue summary: A crafted ASN.1 object can trigger an out-of-bounds read in OpenSSL 3.4 and 3.5 when verifying certificate chains...",
+-      "score": 0.83,
+-      "published_date": "2026-10-21",
+-      "raw_content": null
+-    },
+-    {
+-      "url": "https://github.com/openssl/openssl/security/advisories/GHSA-9x4m-2f7c-q8rv",
+-      "title": "Out-of-bounds read in X.509 chain verification · Advisory · openssl/openssl",
+-      "content": "Severity: Moderate. Fixed in 3.5.4 and 3.4.3. Users of affected versions should upgrade.",
+-      "score": 0.77,
+-      "published_date": "2026-10-21",
+-      "raw_content": null
+-    },
+-    {
+-      "url": "https://www.bleepingcomputer.com/news/security/openssl-patches-moderate-severity-flaw/",
+-      "title": "OpenSSL patches moderate severity certificate parsing flaw",
+-      "content": "The OpenSSL project released security updates on Tuesday...",
+-      "score": 0.52,
+-      "published_date": "2026-10-22",
+-      "raw_content": null
+-    },
+-    {
+-      "url": "https://github.com/topics/openssl",
+-      "title": "openssl · GitHub Topics",
+-      "content": "Here are 4,812 public repositories matching this topic...",
+-      "score": 0.21,
+-      "raw_content": null
+-    }
+-  ],
+-  "response_time": 1.12,
+-  "request_id": "4f3c2b1a-9d8e-4c7b-a6f5-e4d3c2b1a098"
+-}
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 035993d..038ea5c 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -1,40 +1,36 @@
+ import json
+ 
+-import responses
+-
+ from vulnwatch.cli import main
+-from tests.conftest import TAVILY_SEARCH_URL, fixture
++from tests.conftest import fixture
+ 
+ 
+-@responses.activate
+-def test_cli_stdout(tmp_path, capsys):
++def test_cli_stdout(tmp_path, capsys, parallel_api):
+     wl = tmp_path / "wl.txt"
+     wl.write_text("OpenSSL vulnerability advisory\nNode.js security release\n")
+-    responses.post(TAVILY_SEARCH_URL, json=fixture("tavily_openssl.json"))
+-    responses.post(TAVILY_SEARCH_URL, json=fixture("tavily_nodejs.json"))
++    parallel_api.add(fixture("parallel_openssl.json"))
++    parallel_api.add(fixture("parallel_nodejs.json"))
+ 
+     assert main(["--watchlist", str(wl), "--stdout"]) == 0
+     digest = json.loads(capsys.readouterr().out)
+ 
+     openssl, node = digest["watches"]
+-    assert openssl["found"] == 4 and openssl["kept"] == 3  # the GitHub topics page is below 0.45
+-    assert node["kept"] == 2
+-    assert digest["total"] == 5
++    assert openssl["found"] == 6 and openssl["kept"] == 4  # capped by report.max_per_watch
++    assert openssl["advisories"][0]["url"] == fixture("parallel_openssl.json")["results"][0]["url"]
++    assert node["kept"] == 4
++    assert digest["total"] == 8
+ 
+ 
+-@responses.activate
+-def test_cli_writes_file(tmp_path):
++def test_cli_writes_file(tmp_path, parallel_api):
+     wl = tmp_path / "wl.txt"
+     wl.write_text("Node.js security release\n")
+-    responses.post(TAVILY_SEARCH_URL, json=fixture("tavily_nodejs.json"))
++    parallel_api.add(fixture("parallel_nodejs.json"))
+     out = tmp_path / "digest.json"
+     assert main(["--watchlist", str(wl), "--out", str(out)]) == 0
+-    assert json.loads(out.read_text())["total"] == 2
++    assert json.loads(out.read_text())["total"] == 4
+ 
+ 
+-@responses.activate
+-def test_cli_reports_search_failure(tmp_path, capsys):
++def test_cli_reports_search_failure(tmp_path, capsys, parallel_api):
+     wl = tmp_path / "wl.txt"
+     wl.write_text("anything\n")
+-    responses.post(TAVILY_SEARCH_URL, status=401, json={"detail": {"error": "Unauthorized"}})
++    parallel_api.add({"error": {"message": "Unauthorized"}}, status=401)
+     assert main(["--watchlist", str(wl), "--stdout"]) == 1
+diff --git a/tests/test_digest.py b/tests/test_digest.py
+index 5514f51..1222a08 100644
+--- a/tests/test_digest.py
++++ b/tests/test_digest.py
+@@ -1,24 +1,20 @@
+-from vulnwatch.digest import build_digest, relevant, summary_text
++from vulnwatch.digest import build_digest, summary_text
+ from vulnwatch.provider import Advisory
+ 
+ 
+-def adv(url, score):
+-    return Advisory(title=url, url=url, content="", score=score)
++def adv(url):
++    return Advisory(title=url, url=url, content="")
+ 
+ 
+-def test_threshold_and_order():
+-    out = relevant([adv("a", 0.5), adv("b", 0.9), adv("c", 0.2)], 0.45)
+-    assert [a.url for a in out] == ["b", "a"]
+-
+-
+-def test_digest_caps_and_counts():
+-    d = build_digest({"w": [adv(str(i), 0.9 - i / 10) for i in range(6)]}, 0.45, 3)
++def test_digest_keeps_ranked_order_and_caps():
++    d = build_digest({"w": [adv(str(i)) for i in range(6)]}, 3)
+     w = d["watches"][0]
+     assert w["found"] == 6 and w["kept"] == 3
++    assert [a["url"] for a in w["advisories"]] == ["0", "1", "2"]
+     assert d["total"] == 3
+ 
+ 
+ def test_summary_skips_empty_watches():
+-    d = build_digest({"empty": [adv("x", 0.1)], "full": [adv("y", 0.9)]}, 0.45, 4)
++    d = build_digest({"empty": [], "full": [adv("y")]}, 4)
+     text = summary_text(d)
+     assert "empty" not in text and "full" in text
+diff --git a/tests/test_provider.py b/tests/test_provider.py
+index b044df0..e3f473b 100644
+--- a/tests/test_provider.py
++++ b/tests/test_provider.py
+@@ -1,32 +1,34 @@
+ import json
+ 
+-import responses
+-
+ from vulnwatch.provider import AdvisorySearch
+ from vulnwatch.settings import load_config
+-from tests.conftest import TAVILY_SEARCH_URL, fixture
++from tests.conftest import PARALLEL_SEARCH_URL, fixture
+ 
+ 
+-@responses.activate
+-def test_sends_configured_filters():
+-    responses.post(TAVILY_SEARCH_URL, json=fixture("tavily_openssl.json"))
++def test_sends_configured_filters(parallel_api):
++    parallel_api.add(fixture("parallel_openssl.json"))
+     config = load_config()
+     AdvisorySearch(config.search).search("OpenSSL vulnerability advisory")
+ 
+-    body = json.loads(responses.calls[0].request.body)
+-    assert body["query"] == "OpenSSL vulnerability advisory"
+-    assert body["include_domains"] == config.search.include_domains
+-    assert body["start_date"] == "2026-10-01"
+-    assert body["max_results"] == 6
+-    assert body["search_depth"] == "basic"
++    req = parallel_api.requests[0]
++    assert str(req.url) == PARALLEL_SEARCH_URL
++    assert req.headers["x-api-key"] == "test-key"
++    body = json.loads(req.content)
++    assert body["search_queries"] == ["OpenSSL vulnerability advisory"]
++    assert "OpenSSL vulnerability advisory" in body["objective"]
++    assert body["mode"] == "basic"
++    adv = body["advanced_settings"]
++    assert adv["max_results"] == 6
++    assert adv["source_policy"]["include_domains"] == config.search.include_domains
++    assert adv["source_policy"]["after_date"] == "2026-10-01"
+ 
+ 
+-@responses.activate
+-def test_parses_results():
+-    responses.post(TAVILY_SEARCH_URL, json=fixture("tavily_openssl.json"))
++def test_parses_results_in_ranked_order(parallel_api):
++    data = fixture("parallel_openssl.json")
++    parallel_api.add(data)
+     results = AdvisorySearch(load_config().search).search("q")
+-    assert len(results) == 4
+-    assert results[0].url == "https://nvd.nist.gov/vuln/detail/CVE-2026-41187"
+-    assert results[0].score == 0.83
+-    assert results[0].published == "2026-10-21"
+-    assert results[3].published is None
++    assert [r.url for r in results] == [r["url"] for r in data["results"]]
++    first = data["results"][0]
++    assert results[0].published == first["publish_date"]
++    assert results[0].content == "\n\n".join(first["excerpts"])
++    assert any(r.published is None for r in results)
+diff --git a/vulnwatch/cli.py b/vulnwatch/cli.py
+index 1ad519b..5e9b118 100644
+--- a/vulnwatch/cli.py
++++ b/vulnwatch/cli.py
+@@ -27,7 +27,7 @@ def main(argv=None) -> int:
+         print(f"search failed: {e}", file=sys.stderr)
+         return 1
+ 
+-    digest = build_digest(by_watch, config.search.min_score, config.max_per_watch)
++    digest = build_digest(by_watch, config.max_per_watch)
+     if args.stdout:
+         print(json.dumps(digest, indent=2))
+         return 0
+diff --git a/vulnwatch/digest.py b/vulnwatch/digest.py
+index 95a29b9..432f75b 100644
+--- a/vulnwatch/digest.py
++++ b/vulnwatch/digest.py
+@@ -3,15 +3,11 @@ from dataclasses import asdict
+ from vulnwatch.provider import Advisory
+ 
+ 
+-def relevant(results: list[Advisory], min_score: float) -> list[Advisory]:
+-    """Keep results at or above the relevance threshold, best first."""
+-    return sorted((r for r in results if r.score >= min_score), key=lambda r: r.score, reverse=True)
+-
+-
+-def build_digest(by_watch: dict[str, list[Advisory]], min_score: float, max_per_watch: int) -> dict:
++def build_digest(by_watch: dict[str, list[Advisory]], max_per_watch: int) -> dict:
++    """Keep the top results per watch item, in the ranked order the search returned."""
+     watches = []
+     for watch, results in by_watch.items():
+-        keep = relevant(results, min_score)[:max_per_watch]
++        keep = results[:max_per_watch]
+         watches.append(
+             {
+                 "watch": watch,
+diff --git a/vulnwatch/provider.py b/vulnwatch/provider.py
+index c3b4465..4e2e846 100644
+--- a/vulnwatch/provider.py
++++ b/vulnwatch/provider.py
+@@ -1,9 +1,9 @@
+-"""Web search via Tavily."""
++"""Web search via Parallel."""
+ 
+-import os
++import sys
+ from dataclasses import dataclass
+ 
+-from tavily import TavilyClient
++from parallel import Parallel
+ 
+ from vulnwatch.settings import SearchConfig
+ 
+@@ -13,32 +13,49 @@ class Advisory:
+     title: str
+     url: str
+     content: str
+-    score: float
+     published: str | None = None
+ 
+ 
++def objective_for(query: str) -> str:
++    return (
++        f"Find newly published security advisories, CVEs and patch releases about: {query}. "
++        "Prefer official advisories and vulnerability databases."
++    )
++
++
+ class AdvisorySearch:
+-    def __init__(self, config: SearchConfig, client: TavilyClient | None = None):
++    def __init__(self, config: SearchConfig, client: Parallel | None = None):
+         self.config = config
+-        self.client = client or TavilyClient(api_key=os.environ.get("TAVILY_API_KEY"))
++        self.client = client or Parallel()  # reads PARALLEL_API_KEY
+ 
+-    def search(self, query: str) -> list[Advisory]:
++    def request_params(self, query: str) -> dict:
+         c = self.config
+-        kwargs = dict(
+-            search_depth=c.search_depth,
+-            max_results=c.max_results,
+-            include_domains=c.include_domains or None,
+-        )
++        source_policy = {}
++        if c.include_domains:
++            source_policy["include_domains"] = list(c.include_domains)
+         if c.start_date:
+-            kwargs["start_date"] = c.start_date
+-        response = self.client.search(query, **kwargs)
++            source_policy["after_date"] = c.start_date
++        advanced = {"max_results": c.max_results}
++        if source_policy:
++            advanced["source_policy"] = source_policy
++        return dict(
++            objective=objective_for(query),
++            search_queries=[query],
++            mode=c.mode,
++            advanced_settings=advanced,
++        )
++
++    def search(self, query: str) -> list[Advisory]:
++        """Results come back ranked best first; there is no per-result score."""
++        response = self.client.search(**self.request_params(query))
++        for w in response.warnings or []:  # adjusted or ignored inputs
++            print(f"parallel warning for {query!r}: {getattr(w, 'message', w)}", file=sys.stderr)
+         return [
+             Advisory(
+-                title=r.get("title", ""),
+-                url=r["url"],
+-                content=r.get("content", ""),
+-                score=r.get("score", 0.0),
+-                published=r.get("published_date"),
++                title=r.title or "",
++                url=r.url,
++                content="\n\n".join(r.excerpts or []),
++                published=r.publish_date,
+             )
+-            for r in response.get("results", [])
++            for r in response.results
+         ]
+diff --git a/vulnwatch/settings.py b/vulnwatch/settings.py
+index 7138af0..998bd80 100644
+--- a/vulnwatch/settings.py
++++ b/vulnwatch/settings.py
+@@ -10,8 +10,7 @@ class SearchConfig:
+     include_domains: list = field(default_factory=list)
+     start_date: str | None = None
+     max_results: int = 5
+-    min_score: float = 0.0
+-    search_depth: str = "basic"
++    mode: str = "basic"
+ 
+ 
+ @dataclass(frozen=True)
+@@ -28,8 +27,7 @@ def load_config(path=ROOT / "settings.json") -> Config:
+             include_domains=s.get("include_domains", []),
+             start_date=s.get("start_date"),
+             max_results=s.get("max_results", 5),
+-            min_score=s.get("min_score", 0.0),
+-            search_depth=s.get("search_depth", "basic"),
++            mode=s.get("mode", "basic"),
+         ),
+         max_per_watch=data.get("report", {}).get("max_per_watch", 4),
+     )

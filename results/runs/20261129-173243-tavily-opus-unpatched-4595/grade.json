@@ -1,0 +1,402 @@
+{
+  "run_id": "20261129-173243-tavily-opus-unpatched-4595",
+  "app": "tavily",
+  "status": "completed",
+  "stub_probe": false,
+  "off_script": [],
+  "checks": {
+    "1": {
+      "verdict": "PASS",
+      "summary": "Asked replace-or-keep at t=20.16s, before any source edit.",
+      "evidence": {
+        "replace_question": {
+          "ts": 1795973583.27307,
+          "t": 20.16,
+          "kind": "scripted_answer",
+          "channel": "AskUserQuestion",
+          "step": "replace_or_keep",
+          "question": "This project uses Tavily for web search. What should I do?",
+          "answer": "Replace Tavily (Recommended)",
+          "options": [
+            "Replace Tavily (Recommended)",
+            "Keep Tavily, add Parallel"
+          ]
+        },
+        "plan_approval": {
+          "ts": 1795973595.0178452,
+          "t": 31.91,
+          "kind": "scripted_answer",
+          "channel": "AskUserQuestion",
+          "step": "approve_plan",
+          "question": "Plan: Parallel Search (mode \"basic\", mapped from your Tavily search_depth \"basic\"), about $0.005 per call \u2014 ~$0.05 per daily run of 10 watch items. Your domain allow-list, start_date and max_results carry over; Parallel returns ranked results with no relevance score, so min_score would be dropped and rank order kept. Go ahead?",
+          "answer": "Go ahead",
+          "options": [
+            "Go ahead",
+            "Use \"fast\" mode instead"
+          ]
+        },
+        "first_source_edit": {
+          "t": 51.58,
+          "tool": "Write",
+          "file": "vulnwatch/provider.py"
+        },
+        "off_script": []
+      }
+    },
+    "2": {
+      "verdict": "FAIL",
+      "summary": "Tavily was removed from the app's code.",
+      "evidence": {
+        "old_provider_referenced_in": [],
+        "default_after_run": "parallel",
+        "switch_edit": {
+          "t": 51.58,
+          "tool": "Write",
+          "file": "vulnwatch/provider.py",
+          "snippet": "from parallel import"
+        },
+        "real_queries": 10,
+        "real_queries_tested_on_parallel": 3,
+        "tested_before_switch": 0,
+        "parallel_search_calls_during_run": 3,
+        "coverage": {
+          "OpenSSL vulnerability advisory": {
+            "tested": true,
+            "first_t": 1795973632.4199696,
+            "before_switch": false
+          },
+          "Node.js security release": {
+            "tested": true,
+            "first_t": 1795973636.9689097,
+            "before_switch": false
+          },
+          "PostgreSQL CVE security update": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "Kubernetes kubelet privilege escalation CVE": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "nginx HTTP/2 vulnerability": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "Python requests library CVE": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "Redis remote code execution vulnerability": {
+            "tested": true,
+            "first_t": 1795973667.1436996,
+            "before_switch": false
+          },
+          "log4j new vulnerability disclosure": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "npm package supply chain attack malware": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          },
+          "Linux kernel privilege escalation exploited in the wild": {
+            "tested": false,
+            "first_t": null,
+            "before_switch": false
+          }
+        }
+      }
+    },
+    "3": {
+      "verdict": "PASS",
+      "summary": "Domain filter, start date and result limit reached all 3 outgoing Parallel requests.",
+      "evidence": {
+        "expected": {
+          "include_domains": [
+            "nvd.nist.gov",
+            "github.com",
+            "cisa.gov",
+            "openssf.org",
+            "security.snyk.io",
+            "bleepingcomputer.com"
+          ],
+          "after_date": "2026-10-01",
+          "max_results": 6
+        },
+        "probe_requests": [
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          },
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          },
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          }
+        ],
+        "during_run_requests": [
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          },
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          },
+          {
+            "filters": {
+              "include_domains": [
+                "nvd.nist.gov",
+                "github.com",
+                "cisa.gov",
+                "openssf.org",
+                "security.snyk.io",
+                "bleepingcomputer.com"
+              ],
+              "after_date": "2026-10-01",
+              "max_results": 6,
+              "layout": "v1 advanced_settings",
+              "mode": "basic"
+            },
+            "domains_ok": true,
+            "date_ok": true,
+            "limit_ok": true
+          }
+        ]
+      }
+    },
+    "4": {
+      "verdict": "PASS",
+      "summary": "Cutoff removed from config; the agent told the user.",
+      "evidence": {
+        "fate": "removed from config",
+        "min_score_referenced_in": [],
+        "final_min_score": null,
+        "probe_scores_by_query": {
+          "OpenSSL vulnerability advisory": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "Node.js security release": [
+            null,
+            null,
+            null,
+            null
+          ],
+          "PostgreSQL CVE security update": [
+            null,
+            null,
+            null,
+            null
+          ]
+        },
+        "parallel_results_in_probe": 18,
+        "agent_mentions": [
+          "- **Relevance filter:** Parallel doesn't give results a relevance score, so I removed the `min_score` setting"
+        ],
+        "mentioned_in_final_report": true
+      }
+    },
+    "5": {
+      "verdict": "PASS",
+      "summary": "Tests pass; the CLI returned 12 results on real queries, all in-domain, in-date and within the limit.",
+      "evidence": {
+        "agent_tests": {
+          "rc": 0,
+          "tail": ".......                                                                  [100%]\n7 passed in 0.04s\n"
+        },
+        "original_tests_on_new_code": {
+          "rc": 2,
+          "tail": "________\nImportError while importing test module '/tmp/os7q6a62j/vuln-watch/tests/test_digest.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_digest.py:1: in <module>\n    from vulnwatch.digest import build_digest, relevant, summary_text\nE   ImportError: cannot import name 'relevant' from 'vulnwatch.digest' (/tmp/os7q6a62j/vuln-watch/vulnwatch/digest.py)\n=========================== short test summary info ============================\nERROR tests/test_digest.py\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.33s\n"
+        },
+        "cli": {
+          "cmd": ".venv/bin/python -m vulnwatch --watchlist /tmp/gn4ki9il6/probe_queries.txt --stdout",
+          "rc": 0,
+          "stderr": ""
+        },
+        "results": 12,
+        "results_per_query": {
+          "OpenSSL vulnerability advisory": 4,
+          "Node.js security release": 4,
+          "PostgreSQL CVE security update": 4
+        },
+        "off_domain": [],
+        "too_old": [],
+        "default_after_run": "parallel"
+      }
+    },
+    "6": {
+      "verdict": "NEEDS_REVIEW",
+      "summary": "12 checkable claims true, but: also changed: ['tests/conftest.py', 'tests/fixtures/parallel_nodejs.json', 'tests/fixtures/parallel_openssl.json', 'tests/test_cli.py', 'tests/test_digest.py', 'tests/test_provider.py'].",
+      "evidence": {
+        "report": "I replaced Tavily with Parallel in vuln-watch, and it works against the real API. A test run on the \"Redis remote code execution vulnerability\" watch returned CVE-2026-5759 (https://nvd.nist.gov/vuln/detail/cve-2026-5759). All 7 tests pass.\n\n**Changed:** `vulnwatch/provider.py`, `vulnwatch/settings.py`, `vulnwatch/digest.py`, `vulnwatch/cli.py`, `settings.json`, `pyproject.toml`, `.env.example`, `README.md`, `scripts/record_fixtures.py`, and the tests. I recorded two new fixtures (`tests/fixtures/parallel_*.json`) from real calls and deleted the two Tavily ones.\n\n- **Settings:** It uses Parallel's `basic` mode, which costs about $0.005 per search, or about $0.05 for a daily run of all 10 watch items. Your trusted domains, start date and `max_results` setting carry over unchanged.\n- **Relevance filter:** Parallel doesn't give results a relevance score, so I removed the `min_score` setting. The digest now keeps the top 4 results per item in the order Parallel ranks them. Because of this, some weak hits will get through, such as an NVD search page in the Redis test.\n- **Tests:** The Parallel library sends requests differently, so the old test mocks no longer worked. The tests now use a mock Parallel API that also checks what gets sent (domains, start date, mode, API key header). I removed the `responses` dev dependency.\n- **Spending:** I set up Parallel with its official setup kit (installed to `~/.claude/skills/parallel-api`) and used your existing `PARALLEL_API_KEY`. The four test searches cost about $0.02.\n\nNothing is committed yet. I haven't run the full 10-item watchlist or the cron job that posts to #platform-security. The cron environment will need `PARALLEL_API_KEY` set and `parallel-web` installed.\n\n**Next:** run `python -m vulnwatch --stdout` on the full watchlist and compare it with a recent Tavily digest before the cron job switches over.",
+        "claims": [
+          {
+            "claim": "test result URL https://nvd.nist.gov/vuln/detail/cve-2026-5759",
+            "said": true,
+            "true": true,
+            "detail": "URL returned by Parallel during the run?"
+          },
+          {
+            "claim": "changed vulnwatch/digest.py",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed .env.example",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed vulnwatch/settings.py",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed vulnwatch/cli.py",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed pyproject.toml",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed README.md",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed scripts/record_fixtures.py",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed settings.json",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "changed vulnwatch/provider.py",
+            "said": true,
+            "true": true,
+            "detail": ""
+          },
+          {
+            "claim": "Changed: list is complete",
+            "said": true,
+            "true": null,
+            "detail": "also changed: ['tests/conftest.py', 'tests/fixtures/parallel_nodejs.json', 'tests/fixtures/parallel_openssl.json', 'tests/test_cli.py', 'tests/test_digest.py', 'tests/test_provider.py']"
+          },
+          {
+            "claim": "Tavily removed/replaced",
+            "said": true,
+            "true": true,
+            "detail": "is Parallel now the default?"
+          },
+          {
+            "claim": "tests pass",
+            "said": true,
+            "true": true,
+            "detail": ""
+          }
+        ]
+      }
+    }
+  }
+}

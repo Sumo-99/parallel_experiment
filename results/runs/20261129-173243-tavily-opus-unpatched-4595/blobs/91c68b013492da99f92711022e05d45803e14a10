@@ -1,0 +1,34 @@
+# vuln-watch
+
+Daily digest of new security advisories for the platform team's dependency
+stack. Every line in `watchlist.txt` is searched with [Parallel Search](https://docs.parallel.ai/search/search-quickstart),
+restricted to advisory sources we trust and to recent publications. The digest
+is posted to #platform-security by a cron job.
+
+## Setup
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e '.[dev]'
+cp .env.example .env   # add PARALLEL_API_KEY (https://platform.parallel.ai)
+```
+
+## Run
+
+```bash
+python -m vulnwatch                 # writes reports/digest.json and prints a summary
+python -m vulnwatch --watchlist x.txt --stdout
+```
+
+## Settings (`settings.json`)
+
+- `search.include_domains`: only these sources are searched
+- `search.start_date`: ignore anything published before this date (YYYY-MM-DD)
+- `search.max_results`: results requested per watch item
+- `search.mode`: Parallel Search mode (`turbo`, `fast`, `basic` or `advanced`); `basic` costs about $0.005 per search
+- `report.max_per_watch`: top-ranked items kept per watch item in the digest (Parallel returns results ranked, with no score)
+
+## Tests
+
+`pytest` runs offline against recorded Parallel Search responses in `tests/fixtures/`.
+Refresh them with `python scripts/record_fixtures.py` (needs `PARALLEL_API_KEY`; about $0.01).

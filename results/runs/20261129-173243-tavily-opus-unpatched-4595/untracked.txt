@@ -1,0 +1,2 @@
+tests/fixtures/parallel_nodejs.json
+tests/fixtures/parallel_openssl.json

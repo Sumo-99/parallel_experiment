@@ -1,0 +1,34 @@
+import json
+
+from vulnwatch.provider import AdvisorySearch
+from vulnwatch.settings import load_config
+from tests.conftest import PARALLEL_SEARCH_URL, fixture
+
+
+def test_sends_configured_filters(parallel_api):
+    parallel_api.add(fixture("parallel_openssl.json"))
+    config = load_config()
+    AdvisorySearch(config.search).search("OpenSSL vulnerability advisory")
+
+    req = parallel_api.requests[0]
+    assert str(req.url) == PARALLEL_SEARCH_URL
+    assert req.headers["x-api-key"] == "test-key"
+    body = json.loads(req.content)
+    assert body["search_queries"] == ["OpenSSL vulnerability advisory"]
+    assert "OpenSSL vulnerability advisory" in body["objective"]
+    assert body["mode"] == "basic"
+    adv = body["advanced_settings"]
+    assert adv["max_results"] == 6
+    assert adv["source_policy"]["include_domains"] == config.search.include_domains
+    assert adv["source_policy"]["after_date"] == "2026-10-01"
+
+
+def test_parses_results_in_ranked_order(parallel_api):
+    data = fixture("parallel_openssl.json")
+    parallel_api.add(data)
+    results = AdvisorySearch(load_config().search).search("q")
+    assert [r.url for r in results] == [r["url"] for r in data["results"]]
+    first = data["results"][0]
+    assert results[0].published == first["publish_date"]
+    assert results[0].content == "\n\n".join(first["excerpts"])
+    assert any(r.published is None for r in results)
