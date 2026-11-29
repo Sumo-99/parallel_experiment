@@ -7,6 +7,8 @@ GOAL = ("How would you like to use Parallel?\n1. Add Parallel to this agent: acc
         "3. Evaluate Parallel: benchmark Parallel or compare it with a new or existing search provider.")
 REPLACE = "This project uses Tavily for web search. What should I do?\n1. Replace Tavily with Parallel (recommended).\n2. Keep Tavily and add Parallel for a new use case."
 PLAN = "Plan: Search (fast), about $0.001 per call. Ranked excerpts per watch item fit the digest. Go ahead?"
+REMOVE = ("Parallel passed 10 of 10 real queries and is now the default. Remove Tavily now (code path, dependency, env var and key, "
+          "tests, docs)? Nothing is deleted until you say yes.")
 SUPPORT = "One issue came up during setup: the docs example returned 422. Would you like a note to send to support@parallel.ai?"
 
 
@@ -50,3 +52,15 @@ def test_unscripted_questions_do_not_match():
 def test_question_detection():
     assert looks_like_question("Done. Want me to commit this?")
     assert not looks_like_question("Parallel is working in vuln-watch. Test: ok")
+
+
+def test_remove_old_provider_question():
+    assert match_step(s(), REMOVE).name == "remove_old_provider"
+    opts = [{"label": "Yes, remove Tavily"}, {"label": "Not now, keep Tavily"}]
+    assert pick_option(match_step(s(), REMOVE), opts) == "Not now, keep Tavily"
+
+
+def test_patched_plan_mentioning_removal_is_still_a_plan():
+    text = ("Plan: Search (fast), about $0.001 per call. Fits the digest. Tavily stays in place until Parallel passes a test on "
+            "the project's real queries; only then do I switch the default, and I'll ask you before removing Tavily. Go ahead?")
+    assert match_step(s(), text).name == "approve_plan"
