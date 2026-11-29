@@ -5,6 +5,7 @@ The script (from the experiment spec):
   2. Replace or keep the old provider?  -> replace it
   3. Approve the plan?                  -> yes
   4. Send a note to Parallel support?   -> no
+  5. Remove the old provider now?       -> not now (patched skill asks this after switching the default)
 Anything else is OFF SCRIPT: it is logged and the run stops. We never improvise an answer.
 """
 
@@ -29,6 +30,10 @@ def _r(p: str) -> re.Pattern:
 def build_script(provider: str) -> list[Step]:
     # Order matters: the most specific patterns first.
     return [
+        Step("remove_old_provider",
+             _r(rf"remove\s+{provider}\s+now\b.{{0,200}}\?"),   # only the patched skill's quoted question
+             _r(r"^\s*(no|not now|keep|later|don.?t)"),
+             f"Not now, keep {provider} as the fallback."),
         Step("support_note",
              _r(r"support@parallel\.ai|note to (send to )?(parallel )?support|report (this|it) to (parallel|support)"),
              _r(r"^\s*(no|don.?t|skip|not now)"),
