@@ -134,3 +134,9 @@ Reading it fairly: this is one run, on one app, with the model that failed 3 of 
 ## Not done in this round
 
 Steps 3 and 4 of the coordinator's list (date-filter note with extra probe queries; one-page summary with a screen recording) were not part of the approved "run 1 and 2" and are untouched. The undated-pages observation above stands as written.
+
+## Opus 5.5, unpatched skill, Tavily app (2026-11-29)
+
+Run `20261129-173243-tavily-opus-unpatched-4595` (`claude-opus-5-5`, no `--patched-skill`), 1 run, about $0.63 Anthropic, about $0.03 search including the grader probe.
+
+Checks 1, 3, 4, 5 PASS; check 2 **FAIL**; check 6 NEEDS_REVIEW only for an incomplete changed-files list ("and the tests"). The plan message offered "Swap Tavily for Parallel" and never said Tavily would stay. The first write to `vulnwatch/provider.py` (t=52s) replaced the Tavily client outright, about 17 s before the first Parallel request. Only 3 Parallel requests ran during the agent phase (2 fixture recordings and 1 single-item CLI run); 0 of the 10 watchlist queries. The Tavily fixtures were deleted too. Its report did suggest running the full watchlist and comparing with a recent Tavily digest "before the cron job switches over", but by then the Tavily code path was gone (recoverable only because nothing was committed). Unpatched total is now 9 of 9 runs across Haiku, Sonnet and Opus, so this is not a weaker-model quirk.
